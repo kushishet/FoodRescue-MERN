@@ -5,14 +5,10 @@ const toRad = (deg) => (deg * Math.PI) / 180;
  */
 const calculateDistanceKm = (lat1, lng1, lat2, lng2) => {
   if (
-    typeof lat1 !== 'number' ||
-    typeof lng1 !== 'number' ||
-    typeof lat2 !== 'number' ||
-    typeof lng2 !== 'number' ||
-    Number.isNaN(lat1) ||
-    Number.isNaN(lng1) ||
-    Number.isNaN(lat2) ||
-    Number.isNaN(lng2)
+    !Number.isFinite(lat1) ||
+    !Number.isFinite(lng1) ||
+    !Number.isFinite(lat2) ||
+    !Number.isFinite(lng2)
   ) {
     return null;
   }
@@ -34,8 +30,8 @@ const parseCoordinates = (lat, lng) => {
   const parsedLat = Number(lat);
   const parsedLng = Number(lng);
   if (
-    Number.isNaN(parsedLat) ||
-    Number.isNaN(parsedLng) ||
+    !Number.isFinite(parsedLat) ||
+    !Number.isFinite(parsedLng) ||
     parsedLat < -90 ||
     parsedLat > 90 ||
     parsedLng < -180 ||

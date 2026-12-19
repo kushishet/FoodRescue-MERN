@@ -1,7 +1,14 @@
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const http = require('node:http');
 const mongoose = require('mongoose');
+
+if (!process.env.JWT_SECRET || !process.env.JWT_SECRET.trim()) {
+  process.env.JWT_SECRET = crypto.randomBytes(32).toString('hex');
+}
+process.env.NODE_ENV = 'test';
+
 const app = require('../app');
 
 let server;
@@ -37,6 +44,10 @@ describe('FoodRescue REST API End-to-End Integration', () => {
   let deliveryId;
 
   before(async () => {
+    const dbName = new URL(TEST_DB_URI).pathname.replace(/^\//, '').split('?')[0];
+    if (!dbName || !dbName.toLowerCase().endsWith('_test')) {
+      throw new Error(`Refusing to run destructive test suite against non-test database: "${dbName}"`);
+    }
     await mongoose.connect(TEST_DB_URI);
     await mongoose.connection.dropDatabase();
 
@@ -356,5 +367,110 @@ describe('FoodRescue REST API End-to-End Integration', () => {
     assert.equal(analytics.status, 200);
     assert.equal(analytics.data.stats.completedDonations, 1);
     assert.equal(analytics.data.stats.estimatedMealsRescued, 20);
+
+    // Public stats match admin rescued meal count
+    const publicStats = await api('/api/stats/public');
+    assert.equal(publicStats.status, 200);
+    assert.equal(publicStats.data.stats.estimatedMealsRescued, 20);
+  });
+
+  it('enforces privacy redaction on requests, public NGOs, volunteer list, search, and cancellation workflow', async () => {
+    // Public NGO list hides sensitive contact & registration fields
+    const publicNgos = await api('/api/ngos');
+    assert.equal(publicNgos.status, 200);
+    assert.ok(publicNgos.data.ngos.length > 0);
+    assert.equal(publicNgos.data.ngos[0].registrationNumber, undefined);
+    assert.equal(publicNgos.data.ngos[0].contactPhone, undefined);
+    assert.equal(publicNgos.data.ngos[0].user, undefined);
+
+    // Restaurant volunteer list hides email, phone, and home location
+    const volListForRestaurant = await api('/api/admin/volunteers', { token: donorToken });
+    assert.equal(volListForRestaurant.status, 200);
+    assert.ok(volListForRestaurant.data.volunteers.length > 0);
+    assert.equal(volListForRestaurant.data.volunteers[0].email, undefined);
+    assert.equal(volListForRestaurant.data.volunteers[0].phone, undefined);
+    assert.equal(volListForRestaurant.data.volunteers[0].location, undefined);
+
+    // Safe regex search & no private pickupAddress oracle
+    const regexSearch = await api('/api/donations?search=%5Binvalid(');
+    assert.equal(regexSearch.status, 200);
+
+    // Create a second donation for pending-request redaction and cancellation checks
+    const prep = new Date(Date.now() - 1800_000).toISOString();
+    const exp = new Date(Date.now() + 6 * 3600_000).toISOString();
+    const created2 = await api('/api/donations', {
+      method: 'POST',
+      token: donorToken,
+      body: {
+        foodName: 'Privacy Check Bread',
+        category: 'Bakery & Bread',
+        description: 'Fresh loaves',
+        quantity: 10,
+        quantityUnit: 'boxes',
+        foodType: 'Veg',
+        preparationTime: prep,
+        expiryTime: exp,
+        pickupAddress: 'Secret-Lane-99, Indiranagar, Bengaluru',
+        lat: 12.9784,
+        lng: 77.6408,
+      },
+    });
+    assert.equal(created2.status, 201);
+    const donation2Id = created2.data.donation._id;
+
+    // Non-admin search must not match private pickupAddress
+    const oracleSearch = await api('/api/donations?search=Secret-Lane-99');
+    assert.equal(oracleSearch.status, 200);
+    assert.equal(oracleSearch.data.donations.length, 0);
+
+    // Pending NGO request must not leak pickupAddress or location
+    const req1 = await api('/api/requests', {
+      method: 'POST',
+      token: ngo1Token,
+      body: { donationId: donation2Id, message: 'Pending request test' },
+    });
+    assert.equal(req1.status, 201);
+    assert.equal(req1.data.request.donation.pickupAddress, 'Location shared after donation acceptance');
+    assert.equal(req1.data.request.donation.location.lat, null);
+
+    // NGO2 also requests; Donor accepts NGO1 -> NGO2's rejected request must not leak NGO1's delivery
+    const req2 = await api('/api/requests', {
+      method: 'POST',
+      token: ngo2Token,
+      body: { donationId: donation2Id, message: 'Second NGO request' },
+    });
+    assert.equal(req2.status, 201);
+
+    const acc = await api(`/api/requests/${req1.data.request._id}/accept`, {
+      method: 'PATCH',
+      token: donorToken,
+    });
+    assert.equal(acc.status, 200);
+    const delivery2Id = acc.data.delivery._id;
+
+    const ngo2Reqs = await api('/api/requests/ngo', { token: ngo2Token });
+    const rejectedFor2 = ngo2Reqs.data.requests.find((r) => r._id === req2.data.request._id);
+    assert.equal(rejectedFor2.status, 'Rejected');
+    assert.equal(rejectedFor2.delivery, null);
+    assert.equal(rejectedFor2.donation.pickupAddress, 'Location shared after donation acceptance');
+    assert.equal(rejectedFor2.donation.location.lat, null);
+
+    // Cancelling a Reserved donation also cancels its delivery and blocks volunteer acceptance
+    const cancelRes = await api(`/api/donations/${donation2Id}/cancel`, {
+      method: 'PATCH',
+      token: donorToken,
+    });
+    assert.equal(cancelRes.status, 200);
+    assert.equal(cancelRes.data.donation.status, 'Cancelled');
+
+    const volAcceptCancelled = await api(`/api/deliveries/${delivery2Id}/accept`, {
+      method: 'PATCH',
+      token: volunteerToken,
+    });
+    assert.equal(volAcceptCancelled.status, 409);
+
+    // Invalid operator injection on query parameter is safely ignored
+    const opInj = await api('/api/donations?status[$ne]=Expired');
+    assert.equal(opInj.status, 200);
   });
 });

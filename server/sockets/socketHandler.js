@@ -2,13 +2,20 @@ const { Server } = require('socket.io');
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const { getJwtSecret } = require('../middleware/authMiddleware');
+const { parseAllowedOrigins } = require('../utils/sanitize');
 
 let ioInstance = null;
 
 const initSocket = (httpServer) => {
+  const allowedOrigins = parseAllowedOrigins(process.env.CLIENT_URL);
   ioInstance = new Server(httpServer, {
     cors: {
-      origin: process.env.CLIENT_URL || 'http://localhost:5173',
+      origin: (origin, callback) => {
+        if (!origin || allowedOrigins.includes(origin.replace(/\/+$/, ''))) {
+          return callback(null, true);
+        }
+        return callback(new Error('CORS origin not allowed'));
+      },
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
       credentials: true,
     },
@@ -16,8 +23,8 @@ const initSocket = (httpServer) => {
 
   ioInstance.use(async (socket, next) => {
     try {
-      const token = socket.handshake.auth?.token || socket.handshake.query?.token;
-      if (!token) {
+      const token = socket.handshake.auth?.token;
+      if (!token || typeof token !== 'string') {
         return next(new Error('Authentication token required'));
       }
       const decoded = jwt.verify(token, getJwtSecret());
