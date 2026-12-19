@@ -103,7 +103,7 @@ exports.getNgoRequests = asyncHandler(async (req, res) => {
     .populate({
       path: 'donation',
       populate: [
-        { path: 'donor', select: 'name organizationName phone address location' },
+        { path: 'donor', select: 'name organizationName' },
         { path: 'assignedVolunteer', select: 'name phone vehicleType' },
       ],
     })

@@ -88,7 +88,7 @@ export default function ExploreDonationsPage() {
       lat: d.location.lat,
       lng: d.location.lng,
       title: d.foodName,
-      subtitle: `${d.quantity} ${d.quantityUnit} · ${d.pickupAddress}`,
+      subtitle: `${d.quantity} ${d.quantityUnit}`,
     }));
 
   return (

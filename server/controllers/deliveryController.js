@@ -8,8 +8,8 @@ const { createNotification } = require('../services/notificationService');
 exports.getAvailableDeliveries = asyncHandler(async (_req, res) => {
   const deliveries = await Delivery.find({ status: 'Pending Assignment' })
     .populate('donation', 'foodName donationCode category quantity quantityUnit foodType expiryTime status imageUrl')
-    .populate('donor', 'name organizationName phone address location')
-    .populate('ngo', 'name organizationName phone address location')
+    .populate('donor', 'name organizationName')
+    .populate('ngo', 'name organizationName')
     .sort({ createdAt: -1 });
 
   const active = deliveries.filter(
@@ -26,8 +26,8 @@ exports.getAvailableDeliveries = asyncHandler(async (_req, res) => {
 exports.getMyDeliveries = asyncHandler(async (req, res) => {
   const deliveries = await Delivery.find({ volunteer: req.user._id })
     .populate('donation', 'foodName donationCode category quantity quantityUnit foodType expiryTime status imageUrl')
-    .populate('donor', 'name organizationName phone address location')
-    .populate('ngo', 'name organizationName phone address location')
+    .populate('donor', 'name organizationName')
+    .populate('ngo', 'name organizationName')
     .sort({ updatedAt: -1 });
 
   res.json({
@@ -49,8 +49,8 @@ exports.getDeliveries = asyncHandler(async (req, res) => {
 
   const deliveries = await Delivery.find(filter)
     .populate('donation', 'foodName donationCode category quantity quantityUnit status expiryTime')
-    .populate('donor', 'name organizationName phone address location')
-    .populate('ngo', 'name organizationName phone address location')
+    .populate('donor', 'name organizationName')
+    .populate('ngo', 'name organizationName')
     .populate('volunteer', 'name phone vehicleType')
     .sort({ updatedAt: -1 });
 
@@ -180,6 +180,9 @@ exports.assignVolunteer = asyncHandler(async (req, res) => {
 
 exports.updateDeliveryStatus = asyncHandler(async (req, res) => {
   const { status, notes } = req.body;
+  if (notes !== undefined && typeof notes !== 'string') {
+    throw new ApiError(400, 'Delivery notes must be a string');
+  }
   const delivery = await Delivery.findById(req.params.id).populate('donation', 'foodName status');
 
   if (!delivery) {
