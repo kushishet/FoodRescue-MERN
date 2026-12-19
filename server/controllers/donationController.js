@@ -26,6 +26,35 @@ const parseAllergens = (allergensInput) => {
   return [];
 };
 
+const idEquals = (left, right) => left != null && right != null && left.toString() === right.toString();
+
+const canViewPrivateDonationDetails = (donation, user, delivery) => {
+  if (!user) return false;
+  const donorId = donation.donor?._id || donation.donor;
+  const assignedNgoId = donation.assignedNgo?._id || donation.assignedNgo;
+  const assignedVolunteerId = donation.assignedVolunteer?._id || donation.assignedVolunteer;
+  const deliveryVolunteerId = delivery?.volunteer?._id || delivery?.volunteer;
+  if (user.role === 'admin' || idEquals(donorId, user._id)) return true;
+  if (user.role === 'ngo' && idEquals(assignedNgoId, user._id)) return true;
+  return user.role === 'volunteer' && (
+    idEquals(assignedVolunteerId, user._id) || idEquals(deliveryVolunteerId, user._id)
+  );
+};
+
+const redactDonationPrivateDetails = (donation, canViewPrivate) => {
+  const result = donation.toObject ? donation.toObject() : { ...donation };
+  if (canViewPrivate) return result;
+  result.location = { lat: null, lng: null };
+  for (const field of ['phone', 'address', 'location']) {
+    if (result.donor && typeof result.donor === 'object') delete result.donor[field];
+  }
+  for (const field of ['phone', 'address', 'location']) {
+    if (result.assignedNgo && typeof result.assignedNgo === 'object') delete result.assignedNgo[field];
+  }
+  if (result.assignedVolunteer && typeof result.assignedVolunteer === 'object') delete result.assignedVolunteer.phone;
+  return result;
+};
+
 exports.createDonation = asyncHandler(async (req, res) => {
   const {
     foodName,
@@ -185,10 +214,13 @@ exports.getDonations = asyncHandler(async (req, res) => {
     }
   }
 
-  const enriched = donations.map((d) => ({
-    ...d,
-    distanceKm: calculateDistanceKm(refLat, refLng, d.location?.lat, d.location?.lng),
-  }));
+  const enriched = donations.map((d) => {
+    const privateAccess = canViewPrivateDonationDetails(d, req.user);
+    const distanceKm = calculateDistanceKm(refLat, refLng, d.location?.lat, d.location?.lng);
+    const safeDonation = redactDonationPrivateDetails(d, privateAccess);
+    if (!privateAccess) safeDonation.pickupAddress = 'Location shared after donation acceptance';
+    return { ...safeDonation, distanceKm };
+  });
 
   if (sortBy === 'nearest' || (refLat !== null && !sortBy)) {
     enriched.sort((a, b) => {
@@ -260,10 +292,24 @@ exports.getDonationById = asyncHandler(async (req, res) => {
     'name phone vehicleType'
   );
 
+  const privateAccess = canViewPrivateDonationDetails(donation, req.user, delivery);
+  const responseDonation = redactDonationPrivateDetails(donation, privateAccess);
+  if (!privateAccess) responseDonation.pickupAddress = 'Location shared after donation acceptance';
+  const responseDelivery = delivery?.toObject ? delivery.toObject() : delivery;
+  if (responseDelivery && !privateAccess) {
+    responseDelivery.pickupLocation = { lat: null, lng: null };
+    responseDelivery.pickupAddress = 'Location shared after donation acceptance';
+    responseDelivery.dropoffLocation = { lat: null, lng: null };
+    responseDelivery.dropoffAddress = 'Location shared after donation acceptance';
+    if (responseDelivery.volunteer && typeof responseDelivery.volunteer === 'object') {
+      delete responseDelivery.volunteer.phone;
+    }
+  }
+
   res.json({
     success: true,
-    donation,
-    delivery,
+    donation: responseDonation,
+    delivery: responseDelivery,
   });
 });
 
