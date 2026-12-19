@@ -12,6 +12,9 @@ const createPinIcon = (color = '#16A34A', label = '') =>
   });
 
 const EMPTY_MARKERS = [];
+const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+}[char]));
 
 export default function LeafletMap({
   mode = 'overview', // 'overview' | 'picker' | 'route'
@@ -106,7 +109,7 @@ export default function LeafletMap({
       validMarkers.forEach((m, idx) => {
         L.marker([m.lat, m.lng], { icon: createPinIcon(m.color || '#16A34A', `${idx + 1}`) })
           .addTo(group)
-          .bindPopup(`<div style="font-size:13px;"><strong>${m.title}</strong><br/>${m.subtitle || ''}</div>`);
+          .bindPopup(`<div style="font-size:13px;"><strong>${escapeHtml(m.title)}</strong><br/>${escapeHtml(m.subtitle)}</div>`);
       });
       if (validMarkers.length > 0) {
         const bounds = L.latLngBounds(validMarkers.map((m) => [m.lat, m.lng]));
@@ -121,11 +124,11 @@ export default function LeafletMap({
 
       L.marker(pCoords, { icon: createPinIcon('#16A34A', 'A') })
         .addTo(group)
-        .bindPopup(`<strong>Pickup:</strong> ${pickupLabel}`);
+        .bindPopup(`<strong>Pickup:</strong> ${escapeHtml(pickupLabel)}`);
 
       L.marker(dCoords, { icon: createPinIcon('#14532D', 'B') })
         .addTo(group)
-        .bindPopup(`<strong>Drop-off:</strong> ${dropoffLabel}`);
+        .bindPopup(`<strong>Drop-off:</strong> ${escapeHtml(dropoffLabel)}`);
 
       map.fitBounds(L.latLngBounds([pCoords, dCoords]), { padding: [45, 45], maxZoom: 14 });
 

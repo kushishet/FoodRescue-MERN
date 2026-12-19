@@ -29,6 +29,7 @@ describe('FoodRescue REST API End-to-End Integration', () => {
   let ngo1Token;
   let ngo2Token;
   let volunteerToken;
+  let unassignedVolunteerToken;
   let ngo1Id;
   let donationId;
   let requestId1;
@@ -65,6 +66,7 @@ describe('FoodRescue REST API End-to-End Integration', () => {
         email: 'chef@test.com',
         password: 'Password123!',
         role: 'restaurant',
+        phone: '+919876543210',
         organizationName: 'Test Kitchen Bengaluru',
         address: '100 Feet Road, Indiranagar, Bengaluru, Karnataka 560038',
         lat: 12.9784,
@@ -116,11 +118,19 @@ describe('FoodRescue REST API End-to-End Integration', () => {
         email: 'vol@test.com',
         password: 'Password123!',
         role: 'volunteer',
+        phone: '+919876543211',
         vehicleType: 'Van',
       },
     });
     assert.equal(volRes.status, 201);
     volunteerToken = volRes.data.token;
+
+    const otherVolRes = await api('/api/auth/register', {
+      method: 'POST',
+      body: { name: 'Other Vol', email: 'other-vol@test.com', password: 'Password123!', role: 'volunteer', vehicleType: 'Bike' },
+    });
+    assert.equal(otherVolRes.status, 201);
+    unassignedVolunteerToken = otherVolRes.data.token;
 
     // Create admin directly in DB for verification flow
     const User = require('../models/User');
@@ -163,6 +173,29 @@ describe('FoodRescue REST API End-to-End Integration', () => {
     });
     assert.equal(created.status, 201);
     donationId = created.data.donation._id;
+
+    const publicList = await api('/api/donations');
+    const publicDonation = publicList.data.donations.find((item) => item._id === donationId);
+    assert.ok(publicDonation);
+    assert.equal(publicDonation.location.lat, null);
+    assert.equal(publicDonation.location.lng, null);
+    assert.equal(publicDonation.pickupAddress, 'Location shared after donation acceptance');
+    assert.equal(publicDonation.donor.phone, undefined);
+    assert.equal(publicDonation.donor.address, undefined);
+
+    const publicDetail = await api(`/api/donations/${donationId}`);
+    assert.equal(publicDetail.data.donation.location.lat, null);
+    assert.equal(publicDetail.data.donation.donor.phone, undefined);
+    assert.equal(publicDetail.data.donation.pickupAddress, 'Location shared after donation acceptance');
+
+    const donorList = await api('/api/donations', { token: donorToken });
+    const donorDonation = donorList.data.donations.find((item) => item._id === donationId);
+    assert.equal(donorDonation.location.lat, 12.9784);
+    assert.equal(donorDonation.donor.phone, '+919876543210');
+
+    const donorDetail = await api(`/api/donations/${donationId}`, { token: donorToken });
+    assert.equal(donorDetail.data.donation.location.lat, 12.9784);
+    assert.equal(donorDetail.data.donation.pickupAddress, '100 Feet Road, Indiranagar, Bengaluru, Karnataka 560038');
 
     // Unverified NGO blocked
     const blockedReq = await api('/api/requests', {
@@ -230,6 +263,31 @@ describe('FoodRescue REST API End-to-End Integration', () => {
     assert.equal(accept1.data.donation.status, 'Reserved');
     deliveryId = accept1.data.delivery._id;
 
+    const acceptedNgoList = await api('/api/donations?status=Reserved', { token: ngo1Token });
+    const acceptedNgoDonation = acceptedNgoList.data.donations.find((item) => item._id === donationId);
+    assert.equal(acceptedNgoDonation.location.lat, 12.9784);
+    assert.equal(acceptedNgoDonation.pickupAddress, '100 Feet Road, Indiranagar, Bengaluru, Karnataka 560038');
+    assert.ok(acceptedNgoDonation.donor.phone);
+
+    const unrelatedNgoList = await api('/api/donations?status=Reserved', { token: ngo2Token });
+    const unrelatedNgoDonation = unrelatedNgoList.data.donations.find((item) => item._id === donationId);
+    assert.equal(unrelatedNgoDonation.location.lat, null);
+    assert.equal(unrelatedNgoDonation.donor.phone, undefined);
+    assert.equal(unrelatedNgoDonation.pickupAddress, 'Location shared after donation acceptance');
+
+    const acceptedNgoDetail = await api(`/api/donations/${donationId}`, { token: ngo1Token });
+    assert.equal(acceptedNgoDetail.data.donation.location.lat, 12.9784);
+    assert.ok(acceptedNgoDetail.data.delivery.pickupLocation.lat);
+
+    const unrelatedNgoDetail = await api(`/api/donations/${donationId}`, { token: ngo2Token });
+    assert.equal(unrelatedNgoDetail.data.donation.location.lat, null);
+    assert.equal(unrelatedNgoDetail.data.delivery.pickupLocation.lat, null);
+    assert.equal(unrelatedNgoDetail.data.delivery.volunteer, null);
+
+    const adminDetail = await api(`/api/donations/${donationId}`, { token: adminToken });
+    assert.equal(adminDetail.data.donation.location.lat, 12.9784);
+    assert.ok(adminDetail.data.delivery.pickupLocation.lat);
+
     // Trying to accept NGO 2's request must fail
     const accept2 = await api(`/api/requests/${requestId2}/accept`, {
       method: 'PATCH',
@@ -244,6 +302,27 @@ describe('FoodRescue REST API End-to-End Integration', () => {
     });
     assert.equal(volAccept.status, 200);
     assert.equal(volAccept.data.delivery.status, 'Assigned');
+
+    const authorizedVolunteerDetail = await api(`/api/donations/${donationId}`, { token: volunteerToken });
+    assert.equal(authorizedVolunteerDetail.data.donation.location.lat, 12.9784);
+    assert.equal(authorizedVolunteerDetail.data.delivery.pickupLocation.lat, 12.9784);
+    assert.equal(authorizedVolunteerDetail.data.delivery.pickupAddress, '100 Feet Road, Indiranagar, Bengaluru, Karnataka 560038');
+    assert.equal(authorizedVolunteerDetail.data.delivery.volunteer.phone, '+919876543211');
+
+    const unassignedVolunteerList = await api('/api/donations?status=Volunteer%20Assigned', { token: unassignedVolunteerToken });
+    const unassignedDonation = unassignedVolunteerList.data.donations.find((item) => item._id === donationId);
+    assert.equal(unassignedDonation.location.lat, null);
+    assert.equal(unassignedDonation.donor.phone, undefined);
+
+    const unassignedVolunteerDetail = await api(`/api/donations/${donationId}`, { token: unassignedVolunteerToken });
+    assert.equal(unassignedVolunteerDetail.data.donation.location.lat, null);
+    assert.equal(unassignedVolunteerDetail.data.delivery.pickupLocation.lat, null);
+    assert.equal(unassignedVolunteerDetail.data.delivery.volunteer.phone, undefined);
+
+    const adminList = await api('/api/donations?status=Volunteer%20Assigned', { token: adminToken });
+    const adminDonation = adminList.data.donations.find((item) => item._id === donationId);
+    assert.equal(adminDonation.location.lat, 12.9784);
+    assert.ok(adminDonation.donor.phone);
 
     // Invalid jump Assigned -> Delivered must fail
     const invalidJump = await api(`/api/deliveries/${deliveryId}/status`, {

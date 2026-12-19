@@ -162,6 +162,7 @@ Copy `server/.env.example` to `server/.env` and update values as needed:
 cd ../server
 cp .env.example .env
 ```
+Replace the `JWT_SECRET` placeholder with a long, randomly generated private value before starting the server. For deployments, also set `MONGO_URI` to the deployment's MongoDB connection string and `CLIENT_URL` to the frontend's origin; keep `.env` out of version control.
 
 ---
 
@@ -171,14 +172,14 @@ cp .env.example .env
 ```env
 PORT=5000
 MONGO_URI=mongodb://127.0.0.1:27017/foodrescue
-JWT_SECRET=your_super_secret_jwt_key_here
+JWT_SECRET=replace_with_a_long_random_secret
 JWT_EXPIRES_IN=7d
 CLIENT_URL=http://localhost:5173
 CLOUDINARY_CLOUD_NAME=
 CLOUDINARY_API_KEY=
 CLOUDINARY_API_SECRET=
 ```
-> **Note:** Leaving `CLOUDINARY_*` empty automatically uses local disk storage (`server/uploads/`) served at `/uploads/...`, so the app works completely out of the box without external API keys.
+> **Note:** Leaving `CLOUDINARY_*` empty uses local disk storage (`server/uploads/`) served at `/uploads/...`; configure Cloudinary for persistent media storage in production.
 
 ---
 

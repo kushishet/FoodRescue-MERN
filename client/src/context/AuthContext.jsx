@@ -30,6 +30,16 @@ export const AuthProvider = ({ children }) => {
     fetchCurrentUser(token);
   }, [token, fetchCurrentUser]);
 
+  useEffect(() => {
+    const handleSessionExpired = () => {
+      setToken(null);
+      setUser(null);
+      setLoading(false);
+    };
+    window.addEventListener('foodrescue:session-expired', handleSessionExpired);
+    return () => window.removeEventListener('foodrescue:session-expired', handleSessionExpired);
+  }, []);
+
   const login = async (email, password) => {
     const { data } = await api.post('/auth/login', { email, password });
     localStorage.setItem('foodrescue_token', data.token);

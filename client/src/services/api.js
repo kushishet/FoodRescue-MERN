@@ -25,6 +25,7 @@ api.interceptors.response.use(
       const currentPath = window.location.pathname;
       if (!['/login', '/register', '/'].includes(currentPath)) {
         localStorage.removeItem('foodrescue_token');
+        window.dispatchEvent(new Event('foodrescue:session-expired'));
       }
     }
     return Promise.reject(error);

@@ -4,7 +4,13 @@ const NGO = require('../models/NGO');
 const ApiError = require('../utils/ApiError');
 const asyncHandler = require('../utils/asyncHandler');
 
-const getJwtSecret = () => process.env.JWT_SECRET || 'foodrescue_dev_secret_change_in_production_2026';
+const getJwtSecret = () => {
+  const secret = process.env.JWT_SECRET;
+  if (!secret || !secret.trim()) {
+    throw new Error('JWT_SECRET must be configured before authentication can be used.');
+  }
+  return secret;
+};
 
 const protect = asyncHandler(async (req, _res, next) => {
   const authHeader = req.headers.authorization;
